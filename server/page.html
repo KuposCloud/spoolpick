@@ -72,9 +72,9 @@ details summary{cursor:pointer;color:var(--dim);font-size:13.5px;padding:10px 6p
 <div class="toast" id="toast"></div>
 <script>
 const BADGE={linked:['Linked','b-linked'],assigned:['Same roll?','b-assigned'],auto:['Will auto-link','b-auto'],
-             pick:['Pick one','b-pick'],missing:['Not in Spoolman','b-missing'],unknown:['Reading…','b-pick']};
+             pick:['Pick one','b-pick'],missing:['Not in Spoolman','b-missing'],unknown:['Which roll?','b-pick']};
 const focusSlot=new URLSearchParams(location.search).get('slot');
-let D=null, OPEN=new Set(focusSlot?[focusSlot]:[]), WEIGH={}, ADD=new Set(), DONE={}, FLASH=null;
+let FILTER={}, D=null, OPEN=new Set(focusSlot?[focusSlot]:[]), WEIGH={}, ADD=new Set(), DONE={}, FLASH=null;
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -156,14 +156,14 @@ function body(v){
   let h=banner(v.id);
   const est=v.estimate!=null?` AMS estimate ~${v.estimate} g.`:'';
   if(v.status==='unknown'){
-    return h+`<div class="hint">The AMS is still reading this roll. Bambu rolls usually sort themselves out within a minute or two. If it stays "?", set the filament type and colour on the printer screen or in Bambu Handy.</div>`;
+    h+=`<div class="hint">The printer hasn't identified this roll (rolls swapped in mid-print aren't read). Pick it so its usage is tracked.</div>`;
   }
   if(v.status==='linked'){
     h+=`<div class="hint">SpoolmanSync tracks this roll by its serial.${est}</div>`;
     h+=weighBox(v.current&&v.current.id,v);
     return h;
   }
-  if(v.status==='assigned'&&v.current){
+  if((v.status==='assigned'||v.status==='unknown')&&v.current){
     h+=`<div class="hint">No RFID, so I can't tell if this is still the same roll.</div>
         <button class="pri full" onclick="post('api/link',{slot:'${esc(v.id)}',spool_id:${v.current.id}},this)">Yes, still ${esc(v.current.vendor&&v.current.vendor!=='Bambu Lab'?v.current.vendor+' ':'')}${esc(v.current.name)}</button>
         <div class="hint">Or pick the roll you loaded:</div>`;
@@ -174,7 +174,9 @@ function body(v){
   const roll=v.size||1000;
   if(v.estimate!=null&&v.candidates.length&&v.candidates.every(c=>c.remaining-v.estimate>0.25*roll))
     h+=`<div class="hint" style="color:var(--warn,#e0b040)">The AMS says this roll is about ${Math.round(100*v.estimate/roll)}% full, but every match here is near full. If it's an opened roll, it's probably not in Spoolman yet: use "+ New roll" below.</div>`;
-  h+=v.candidates.slice(0,v.tagged?12:20).map(c=>`<button class="opt" onclick="post('api/link',{slot:'${esc(v.id)}',spool_id:${c.id}},this)">
+  const many=v.candidates.length>8, words=(FILTER[v.id]||'').toLowerCase().split(/\s+/).filter(Boolean);
+  if(many)h+=`<input class="flt" style="width:100%;box-sizing:border-box;margin:6px 0" placeholder="Filter ${v.candidates.length} rolls: colour, brand, material…" value="${esc(FILTER[v.id]||'')}" oninput="FILTER['${esc(v.id)}']=this.value;filterList(this)">`;
+  h+=v.candidates.map((c,i)=>`<button class="opt" data-hay="${esc([c.name,c.vendor,c.material,c.location,'id '+c.id].join(' ').toLowerCase())}" data-likely="${c.likely?1:0}" style="${(words.length?!words.every(w=>[c.name,c.vendor,c.material,c.location,'id '+c.id].join(' ').toLowerCase().includes(w))):false)?'display:none':''}" onclick="post('api/link',{slot:'${esc(v.id)}',spool_id:${c.id}},this)">
       ${dot(c.colour)}<div class="n">${esc(c.name)}<div class="sub">${c.vendor?esc(c.vendor):''}${c.location?' · '+esc(c.location):''} · ID ${c.id}</div>
       ${c.placeholder?'<div class="tagp">colour unknown, will be set from the AMS</div>':''}</div>
       <div class="g">${c.remaining} g${c.estimate?'<br>est.':''}</div></button>`).join('');
@@ -182,6 +184,13 @@ function body(v){
   if(!v.tagged&&!v.can_place)h+='<div class="hint">This slot has never had a spool assigned, so I don\'t know its address yet. Assign one there once in SpoolmanSync, then this page can do it.</div>';
   h+=addBox(v);
   return h;
+}
+
+function filterList(inp){
+  const words=inp.value.toLowerCase().split(/\s+/).filter(Boolean);
+  inp.parentElement.querySelectorAll('button.opt[data-hay]').forEach(b=>{
+    b.style.display=words.every(w=>b.dataset.hay.includes(w))?'':'none';
+  });
 }
 
 function weighBox(id,v){

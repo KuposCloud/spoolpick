@@ -71,7 +71,8 @@ DATA_DIR = _env("DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file_
 DRY_RUN = _env("DRY_RUN", "0") == "1"
 NOTIFY_IN_DRY_RUN = _env("NOTIFY_IN_DRY_RUN", "0") == "1"   # test mode: real notifications, no Spoolman writes
 POLL_SECONDS = int(_env("POLL_SECONDS", "5"))
-SETTLE_SECONDS = int(_env("SETTLE_SECONDS", "15"))       # ride out quick swaps; "?" never notifies
+SETTLE_SECONDS = int(_env("SETTLE_SECONDS", "15"))       # ride out quick swaps
+UNKNOWN_WAIT = int(_env("UNKNOWN_WAIT", "90"))           # idle: give the AMS time to read a tag before asking about "?"
 AUTO_WEIGHT_GAP = float(_env("AUTO_WEIGHT_GAP", "0.25"))  # fraction of roll size
 CLOSEST_MARGIN = float(_env("CLOSEST_MARGIN", "0.10"))    # fraction of roll size
 
@@ -391,7 +392,25 @@ def decide(slot, spools, learned):
         view["status"] = "empty"
         return view
     if slot.get("unknown") and not slot["uuid"]:
-        view["status"] = "unknown"                     # AMS wants the filament set on printer/Handy
+        # The printer doesn't know the roll: tag not read (swapped mid-print, or no tag) and
+        # nothing set on the printer. Offer every free spool, fullest first.
+        confirmed = here and STATE.get("confirmed", {}).get(slot["id"]) == slot_signature(slot)
+        view["status"] = "linked" if confirmed else "unknown"
+        free = [s for s in spools if not s.get("archived") and s not in here and not extra_get(s, "active_tray")]
+        # After a run-out you usually load the same thing again: the roll that was here
+        # sets the order (same filament, then same colour, then same material), fullest first.
+        ref = (here[0].get("filament") or {}) if here else {}
+
+        def likely(s):
+            f = s.get("filament") or {}
+            if ref and f.get("id") == ref.get("id"):
+                return 0
+            same_mat = ref and (f.get("material") or "").upper() == (ref.get("material") or "").upper()
+            if same_mat and hex_dist(norm_hex(f.get("color_hex")), norm_hex(ref.get("color_hex"))) < 50:
+                return 1
+            return 2 if same_mat else 3
+        view["candidates"] = [dict(describe(s), likely=likely(s) < 2)
+                              for s in sorted(free, key=lambda s: (likely(s), -(s.get("remaining_weight") or 0), s["id"]))]
         return view
 
     by_tag = {(extra_get(s, "tag") or "").upper(): s for s in spools if extra_get(s, "tag")}
@@ -449,7 +468,7 @@ def decide(slot, spools, learned):
     pool.sort(key=lambda s: (0 if (bambu_line and same_line(s)) else 1,
                              hex_dist(norm_hex(s["filament"].get("color_hex")), slot["colour"]),
                              -(s.get("remaining_weight") or 0)))
-    view["candidates"] = [describe(s) for s in pool[:40]]
+    view["candidates"] = [describe(s) for s in pool]
     if here and here[0] in pool:
         confirmed = STATE.get("confirmed", {}).get(slot["id"]) == slot_signature(slot)
         view["status"] = "linked" if confirmed else "assigned"   # still the same roll? asked after each reload
@@ -545,7 +564,7 @@ def link(slot_id, spool_id, kind="link", use_estimate_if_far=True):
         patch["extra"] = extra_merge(spool, upd)
 
         f = spool.get("filament") or {}
-        if norm_hex(f.get("color_hex")) == PLACEHOLDER_HEX and slot["colour"]:
+        if norm_hex(f.get("color_hex")) == PLACEHOLDER_HEX and slot["colour"] and not slot.get("unknown"):
             new_fid = resolve_placeholder(f, slot)
             if new_fid:
                 patch["filament_id"] = new_fid
@@ -859,7 +878,10 @@ RUNOUT_RE = re.compile(r"(AMS-HT|AMS) ([A-D]) [Ss]lot ([1-4]) filament has run o
 
 def runout_slots():
     """Trays the printer says ran out, from its HMS messages ('AMS-HT A Slot 1 filament has run out')."""
-    a = _ha_state("hms_errors").get("attributes") or {}
+    try:
+        a = ha(f"/api/states/{BAMBU_PREFIX.replace('sensor.', 'binary_sensor.', 1)}hms_errors").get("attributes") or {}
+    except Exception:
+        a = {}
     out = set()
     for k, v in a.items():
         m = RUNOUT_RE.search(str(v)) if k.endswith("-Error") else None
@@ -920,6 +942,17 @@ def print_finished():
 
     # A roll swapped out during a print: if the printer reported it ran out (HMS message),
     # or Spoolman has it near empty, archive it automatically. Otherwise ask.
+    # Printer said a tray ran out but it still points at the old roll (the new one was
+    # never identified): the old roll is still finished.
+    for sid in p.get("runouts", []):
+        old = by_id.get(p["trays"].get(sid))
+        if sid in changed or not old or old.get("archived") or now_trays.get(sid) != old["id"]:
+            continue
+        d = describe(old)
+        aid = archive_now(old, f"ran out during {task}")
+        items.append({"kind": "archived", "task": task, "spool": d, "action": aid})
+        lines.append(f"{d['name']} ran out and was archived")
+
     for sid in changed:
         old = by_id.get(p["trays"].get(sid))
         if not old:
@@ -1092,15 +1125,18 @@ def dismiss(post_id):
 # --------------------------------------------------------------------------
 # Watcher: notice slot changes, wait for SpoolmanSync, then act
 # --------------------------------------------------------------------------
-def handle_change(slot_id, sig):
+def handle_change(slot_id, sig, busy=False, waited=False):
+    """Returns True to be called again later (a "?" roll the AMS may still be reading)."""
     views, _, _ = build_state()
     v = next((x for x in views if x["id"] == slot_id), None)
     if v:
         cur = f' current=#{v["current"]["id"]}' if v.get("current") else ""
         log(f'change {v["label"]}: {v["name"] or v["material"]} #{v["colour"]} -> {v["status"]}'
             f'{" auto=#" + str(v["auto"]) if v.get("auto") else ""}{cur} ({len(v["candidates"])} candidates)')
-    if not v or v["status"] in ("empty", "linked", "unknown"):
-        return                                          # unknown: wait until it's set on the printer
+    if not v or v["status"] in ("empty", "linked"):
+        return
+    if v["status"] == "unknown" and not busy and not waited:
+        return True                                     # idle: the AMS may still be reading the tag
     if STATE["notified"].get(slot_id) == sig:
         return
     STATE["notified"][slot_id] = sig
@@ -1119,12 +1155,17 @@ def handle_change(slot_id, sig):
         notify(f"{v['label']}: which spool?", f"{what} loaded. Could be: {top}. Tap to pick.", slot_id, action=True, colour=v['colour'])
     elif v["status"] == "assigned":
         notify(f"{v['label']}: same roll?", f"{what} loaded. Is it still {spool_text(v['current'])}? Tap to confirm or pick another.", slot_id, action=True, colour=v['colour'])
+    elif v["status"] == "unknown":
+        cur = f" If it's still {spool_text(v['current'])}, tap that." if v.get("current") else ""
+        why = "A roll loaded during a print isn't read by the printer" if busy else "The printer couldn't read this roll"
+        notify(f"{v['label']}: which roll?", f"{why}, so its usage can't be tracked until you pick it.{cur} Tap to pick.",
+               slot_id, action=True)
     elif v["status"] == "missing":
         notify(f"{v['label']}: not in Spoolman", f"{what} loaded, but no spool like it is in Spoolman. Tap to add it.", slot_id, action=True, colour=v['colour'])
 
 
 def watcher():
-    seen, pending = {}, {}
+    seen, pending, waited = {}, {}, set()
     first = True
     was_busy, post_due = None, None
     while True:
@@ -1182,7 +1223,12 @@ def watcher():
                 if now >= due:
                     pending.pop(sid)
                     if seen.get(sid) == sig:
-                        handle_change(sid, sig)
+                        again = handle_change(sid, sig, busy=bool(busy), waited=sid in waited)
+                        if again and sid not in waited:
+                            waited.add(sid)
+                            pending[sid] = (sig, now + UNKNOWN_WAIT)
+                        elif not again:
+                            waited.discard(sid)
         except Exception as e:
             log(f"watcher error: {e}")
         time.sleep(POLL_SECONDS)

@@ -1,7 +1,7 @@
 /* Spoolpick card: your printer's trays as spools, with what needs you.
  * Loaded automatically by the Spoolpick integration. Add it with:  type: custom:spoolpick-card
  */
-const SP_VERSION = "0.2.2";
+const SP_VERSION = "0.2.3";
 const LINES = /^(PLA-CF|PETG-CF|PLA|PETG|ABS|ASA|TPU|PC|PA)(?:\s+(Basic|Matte|Silk\+|Silk|Galaxy|Translucent|Tough\+|Tough|Metal|Marble|Sparkle|Wood|Glow|Lite|HF|Pure|Palette|Aero|Dynamic))?\s+(.+)$/;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NEEDS = ["pick", "missing", "assigned", "unknown"];
@@ -64,6 +64,7 @@ class SpoolpickCard extends HTMLElement {
       this.shadowRoot.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && e.target.dataset.enter) this._run(e.target.dataset.enter, e.target);
       });
+      this.shadowRoot.addEventListener("input", (e) => { if (e.target.id === "flt") this._renderCands(); });
     }
   }
 
@@ -154,7 +155,7 @@ class SpoolpickCard extends HTMLElement {
           <div class="sp">${spool(c ? c.colour : t.colour, pct, { empty })}${NEEDS.includes(t.status) ? `<span class="dot"></span>` : ""}</div>
           <div class="nm">${empty ? "Empty" : esc(top || t.name || "?")}</div>
           <div class="sub">${empty ? "&nbsp;" : esc(sub || t.material || "")}</div>
-          <div class="g">${c ? `${c.remaining} g${c.estimate ? "*" : ""}` : empty ? "" : t.status === "unknown" ? "reading…" : "not linked"}</div>
+          <div class="g">${c ? `${c.remaining} g${c.estimate ? "*" : ""}` : empty ? "" : t.status === "unknown" ? "which roll?" : "not linked"}</div>
           <div class="sl">${esc(t.short)}</div></button>`;
       }).join("")}</div></div>`).join("") + `</div>`;
 
@@ -271,9 +272,9 @@ class SpoolpickCard extends HTMLElement {
     const need = NEEDS.includes(t.status);
     let body = `<div id="dh"></div>`;
     if (t.status === "unknown") {
-      body += `<p class="dim">The AMS hasn't identified this roll yet. Bambu rolls usually sort themselves out in a minute or two. If it stays "?", set the filament in Bambu Handy or on the printer.</p>`;
+      body += `<p class="dim">The printer hasn't identified this roll (rolls swapped in mid-print aren't read). Pick it below so its usage is tracked. Setting it on the printer later is fine too.</p>`;
     }
-    if (t.status !== "empty" && t.status !== "unknown") {
+    if (t.status !== "empty") {
       body += `<div class="sec">${need ? (t.status === "assigned" ? "Is it still the same roll?" : "Which spool is this?") : "Spool"}</div>
         <div id="cands">${need ? `<div class="dim">Loading…</div>` : `<button class="sec full" data-act="cands">Change spool</button>`}</div>`;
     }
@@ -316,7 +317,7 @@ class SpoolpickCard extends HTMLElement {
     if (!head || !this._dlg || !this._dlg.t) return;
     const t = this._dlg.t, c = t.current;
     const { top, sub } = split(c);
-    const status = { linked: "Linked", pick: "Pick the spool", missing: "Not in Spoolman", assigned: "Same roll?", unknown: "Reading…", empty: "Empty" }[t.status] || t.status;
+    const status = { linked: "Linked", pick: "Pick the spool", missing: "Not in Spoolman", assigned: "Same roll?", unknown: "Which roll?", empty: "Empty" }[t.status] || t.status;
     head.innerHTML = `<div class="dh">${spool(c ? c.colour : t.colour, c && c.initial ? c.remaining / c.initial : 0, { size: 84, empty: t.status === "empty" })}
       <div class="grow"><div class="dim small">${esc(t.label)} · ${esc(status)}</div>
         <div class="title">${esc(c ? top : t.name || "Empty")}</div>
@@ -334,20 +335,42 @@ class SpoolpickCard extends HTMLElement {
       const r = await this._svc("candidates", { tray: this._dlg.tray });
       const t = this._dlg.t, cur = r.current;
       let h = "";
-      if (t.status === "assigned" && cur) {
+      if ((t.status === "assigned" || t.status === "unknown") && cur) {
         h += `<button class="pri full" data-act="link" data-spool="${cur.id}">Yes, still ${esc(cur.vendor && cur.vendor !== "Bambu Lab" ? cur.vendor + " " : "")}${esc(cur.name)}</button>
           <div class="dim small" style="margin:10px 0 2px">Or pick the roll you loaded:</div>`;
       }
-      const list = (r.candidates || []).slice(0, 24);
-      h += list.map((s) => `<button class="opt" data-act="link" data-spool="${s.id}">
-          ${spool(s.colour, s.initial ? s.remaining / s.initial : 0, { size: 30 })}
-          <span class="grow">${esc(s.name)}<br><span class="dim small">${esc([s.vendor, s.location].filter(Boolean).join(" · "))} · ID ${s.id}</span></span>
-          <span class="g">${s.remaining} g</span></button>`).join("");
-      if (!list.length) h += `<div class="dim">Nothing in Spoolman matches. Add it below.</div>`;
+      const all = r.candidates || [];
+      this._dlg.cands = all;
+      if (all.length > 8) h += `<input id="flt" class="flt" placeholder="Filter ${all.length} rolls: colour, brand, material…" autocomplete="off">`;
+      h += `<div id="clist"></div>`;
+      if (!all.length) h += `<div class="dim">Nothing in Spoolman matches. Add it below.</div>`;
       box.innerHTML = h;
+      this._renderCands();
     } catch (err) {
       box.innerHTML = `<div class="bad">${esc(err.message || err)}</div>`;
     }
+  }
+
+  _renderCands() {
+    const box = this._q("#clist");
+    if (!box || !this._dlg) return;
+    const words = ((this._q("#flt") || {}).value || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = (s) => [s.name, s.vendor, s.material, s.location, "id " + s.id].join(" ").toLowerCase();
+    const all = this._dlg.cands || [];
+    const hits = all.filter((s) => words.every((w) => hay(s).includes(w)));
+    const shown = hits;
+    const row = (s) => `<button class="opt" data-act="link" data-spool="${s.id}">
+          ${spool(s.colour, s.initial ? s.remaining / s.initial : 0, { size: 30 })}
+          <span class="grow">${esc(s.name)}<br><span class="dim small">${esc([s.vendor, s.location].filter(Boolean).join(" · "))} · ID ${s.id}</span></span>
+          <span class="g">${s.remaining} g</span></button>`;
+    let h = "", likely = !words.length && shown.some((s) => s.likely);
+    if (likely) h += `<div class="dim small" style="margin:8px 0 2px">Most likely (like the roll that was here)</div>`;
+    shown.forEach((s, i) => {
+      if (likely && !s.likely && (i === 0 || shown[i - 1].likely)) h += `<div class="dim small" style="margin:10px 0 2px">Everything else</div>`;
+      h += row(s);
+    });
+    if (words.length && !hits.length) h += `<div class="dim">No roll matches "${esc(words.join(" "))}". Not in Spoolman? Add it below.</div>`;
+    box.innerHTML = h;
   }
 
   async _search(el) {
@@ -433,6 +456,7 @@ button.opt .g{font-size:13px;color:var(--secondary-text-color);text-align:right;
 .big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:4px}
 button.x{background:none;color:var(--secondary-text-color);font-size:18px;align-self:flex-start;padding:4px 8px}
 .row2{display:flex;gap:8px;margin-top:8px}
+.flt{width:100%;box-sizing:border-box;margin:6px 0 4px}
 input{flex:1;min-width:0;font:inherit;font-size:14px;padding:10px 11px;border-radius:10px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .addb{margin-top:14px}.addb summary,.addb details summary{cursor:pointer;color:var(--primary-color);font-weight:600;font-size:14px;padding:6px 0}
