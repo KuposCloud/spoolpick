@@ -1,0 +1,13 @@
+{
+  "domain": "spoolpick",
+  "name": "Spoolpick",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["http", "frontend"],
+  "documentation": "https://github.com/KuposCloud/spoolpick",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/KuposCloud/spoolpick/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

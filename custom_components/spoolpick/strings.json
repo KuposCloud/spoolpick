@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to spoolpick",
+        "description": "The address of the spoolpick server on your network, e.g. http://spoolpick.lan:8088",
+        "data": { "url": "Spoolpick URL" }
+      }
+    },
+    "error": { "cannot_connect": "Couldn't reach spoolpick at that address." },
+    "abort": { "already_configured": "Spoolpick is already set up." }
+  }
+}

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Spool Pick</title>
+<style>
+:root{--bg:#111214;--card:#1b1d21;--card2:#24272c;--line:#30343a;--tx:#e9ebee;--dim:#9aa1a9;
+      --ok:#6fc274;--info:#7fb2f0;--warn:#e8b85c;--bad:#e8796e;--acc:#4a8fe7}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);
+     font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+     padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 28px)}
+header{display:flex;align-items:center;justify-content:space-between;padding:18px 16px 10px;max-width:640px;margin:0 auto}
+h1{font-size:19px;margin:0;font-weight:650}
+h2{font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;margin:22px 4px 8px;font-weight:650}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+.btn{padding:8px 12px;border:1px solid var(--line);border-radius:9px;color:var(--dim);font-size:14px}
+.wrap{padding:0 12px;max-width:640px;margin:0 auto}
+.dry{background:#3a2f12;color:var(--warn);padding:8px 12px;border-radius:9px;font-size:13.5px;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+.card.hl{border-color:var(--acc)}
+.head{display:flex;gap:13px;align-items:center;padding:13px 14px;width:100%;text-align:left}
+.dot{width:28px;height:28px;border-radius:50%;flex:0 0 auto;border:1px solid rgba(255,255,255,.22)}
+.meta{flex:1;min-width:0}
+.tray{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;font-weight:650}
+.fil{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--dim);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{font-size:11.5px;padding:4px 9px;border-radius:999px;font-weight:650;white-space:nowrap}
+.b-linked{background:rgba(111,194,116,.15);color:var(--ok)}
+.b-assigned{background:rgba(127,178,240,.15);color:var(--info)}
+.b-auto{background:rgba(127,178,240,.15);color:var(--info)}
+.b-pick{background:rgba(232,184,92,.15);color:var(--warn)}
+.b-missing{background:rgba(232,121,110,.15);color:var(--bad)}
+.body{border-top:1px solid var(--line);padding:4px 10px 12px;display:none}
+.card.open .body{display:block}
+.hint{color:var(--dim);font-size:13px;padding:9px 6px 2px}
+.opt{display:flex;gap:11px;align-items:center;width:100%;text-align:left;padding:10px;border-radius:10px;background:var(--card2);margin-top:7px}
+.opt:active{background:#2e3238}
+.opt.sel{outline:2px solid var(--acc);background:#22303f}
+.saved{background:#16301a;color:var(--ok);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px;display:flex;gap:10px;align-items:center}
+.saved.test{background:#2c2a16;color:#e0c860}
+.saved .t{flex:1;min-width:0}
+@keyframes ok{0%{box-shadow:0 0 0 3px var(--ok);background:#1c3a22}100%{box-shadow:0 0 0 0 transparent}}
+.card.flash{animation:ok 1.6s ease-out}
+.opt .dot{width:22px;height:22px}
+.opt .n{flex:1;min-width:0;font-size:14.5px}
+.opt .g{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums;text-align:right}
+.tagp{font-size:11px;color:var(--warn)}
+.row{display:flex;gap:8px;margin-top:9px}
+.row input{flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 11px}
+.pri{padding:11px 14px;border-radius:10px;background:var(--acc);color:#fff;font-weight:650}
+.sec{padding:11px 14px;border-radius:10px;background:var(--card2);font-weight:600}
+.full{width:100%;margin-top:9px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.grid input{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 11px}
+.act{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px}
+.act:last-child{border-bottom:0}
+.act .t{flex:1;min-width:0}
+.act .w{color:var(--dim);font-size:12px}
+.undone{opacity:.45;text-decoration:line-through}
+.empty{color:var(--dim);text-align:center;padding:40px 20px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:26px;z-index:9;background:#282c32;border:1px solid var(--line);
+       padding:11px 16px;border-radius:11px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.45);max-width:90%;display:none}
+.spin{opacity:.45;pointer-events:none}
+details summary{cursor:pointer;color:var(--dim);font-size:13.5px;padding:10px 6px 2px}
+</style></head><body>
+<header><h1>Spool Pick</h1><div style="display:flex;gap:8px"><button class="btn" onclick="toggleAdd('')">+ Add a roll</button><button class="btn" onclick="load()">Refresh</button></div></header>
+<div class="wrap" id="wrap"><div class="empty">Loading…</div></div>
+<div class="toast" id="toast"></div>
+<script>
+const BADGE={linked:['Linked','b-linked'],assigned:['Same roll?','b-assigned'],auto:['Will auto-link','b-auto'],
+             pick:['Pick one','b-pick'],missing:['Not in Spoolman','b-missing'],unknown:['Reading…','b-pick']};
+const focusSlot=new URLSearchParams(location.search).get('slot');
+let D=null, OPEN=new Set(focusSlot?[focusSlot]:[]), WEIGH={}, ADD=new Set(), DONE={}, FLASH=null;
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m,ms=2800){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',ms);}
+function banner(k){const d=DONE[k];if(!d)return '';
+  if(d.test)return `<div class="saved test"><div class="t">Test mode, nothing saved. It would have: ${esc(d.text)}</div></div>`;
+  return `<div class="saved"><div class="t">${d.undone?'Undone':'✓ Saved'}: ${esc(d.text)}</div>${d.action&&!d.undone?`<button class="btn" onclick="post('api/undo',{action:${d.action}},this)">Undo</button>`:''}</div>`;}
+const dot=(hex,cls='dot')=>`<div class="${cls}" style="background:#${esc(hex||'666')}"></div>`;
+
+async function load(){
+  try{const r=await fetch('api/state');D=await r.json();render();}
+  catch(e){$('#wrap').innerHTML='<div class="empty">Could not reach spoolpick.<br>'+esc(e)+'</div>';}
+}
+
+function render(){
+  const s=(D.slots||[]).filter(x=>x.status!=='empty');
+  const need=s.filter(x=>['pick','missing','assigned','auto','unknown'].includes(x.status));
+  const ok=s.filter(x=>x.status==='linked');
+  let h=D.dry_run?'<div class="dry">Dry run: nothing is written to Spoolman.</div>':'';
+  h+=banner('');
+  const pp=(D.post||[]);
+  if(pp.length)h+='<h2>Check these</h2>'+pp.map(postCard).join('');
+  if(ADD.has(''))h+=`<h2>Add a roll to the shelf</h2><div class="card"><div class="body" style="display:block">${addPanel({id:'',name:'',material:'',colour:'',size:1000,tagged:false},
+     'Search SpoolmanDB for the brand and colour, or enter it by hand. It goes into Spoolman without being put in a printer.')}
+     <button class="sec full" onclick="toggleAdd('')">Close</button></div></div>`;
+  h+=need.length?'<h2>Needs you</h2>'+need.map(card).join(''):'<h2>Needs you</h2><div class="empty" style="padding:18px">Nothing. All loaded rolls are linked.</div>';
+  if(ok.length)h+='<h2>Linked</h2>'+ok.map(card).join('');
+  const a=(D.actions||[]);
+  if(a.length)h+='<h2>Recent</h2><div class="card">'+a.map(act).join('')+'</div>';
+  $('#wrap').innerHTML=h;
+  if(FLASH!==null){const el=document.getElementById('c-'+CSS.escape(FLASH));if(el)el.scrollIntoView({block:'center',behavior:'smooth'});}
+  else if(focusSlot){const el=document.getElementById('c-'+CSS.escape(focusSlot));if(el)el.scrollIntoView({block:'center'});}
+}
+
+function card(v){
+  const [lbl,cls]=BADGE[v.status]||['',''];
+  const open=OPEN.has(v.id)?' open':'';
+  const hl=(v.id===focusSlot?' hl':'')+(v.id===FLASH?' flash':'');
+  const sub=v.current?`${esc(v.current.name)} · ${v.current.remaining} g${v.current.estimate?' (est.)':''}`:
+            (v.remain!=null?`AMS ~${v.remain}%`:(v.tagged?'Bambu RFID':'no RFID'));
+  return `<div class="card${open}${hl}" id="c-${esc(v.id)}">
+    <button class="head" onclick="tog('${esc(v.id)}')">${dot(v.colour)}
+      <div class="meta"><div class="tray">${esc(v.label)}</div><div class="fil">${esc(v.name||v.material)}</div><div class="sub">${sub}</div></div>
+      <div class="badge ${cls}">${lbl}</div></button>
+    <div class="body">${body(v)}</div></div>`;
+}
+
+function postCard(x){
+  const key='post'+x.id;
+  let h=`<div class="card open${key===FLASH?' flash':''}" id="c-${key}"><div class="body" style="display:block">${banner(key)}
+    <div class="tray" style="margin-top:6px">${esc(x.task)}</div>`;
+  if(x.done&&!DONE[key])h+=`<div class="hint">${esc(x.done)}</div>`;
+  else if(x.done){}
+  else if(x.kind==='untracked'){
+    h+=`<div class="hint">${x.grams} g of this print wasn't charged to any spool. Which roll did it come from?</div>`;
+    if(x.unlinked&&x.unlinked.length)h+=`<div class="hint" style="color:var(--warn,#e0b040)">${x.unlinked.map(esc).join(', ')} still has no spool. Link it under "Needs you" first, and it will show up here at the top.</div>`;
+    h+=x.spools.map(c=>`<button class="opt" onclick="post('api/charge',{post:${x.id},spool_id:${c.id},slot:'${key}'},this)">
+      ${dot(c.colour)}<div class="n">${esc(c.name)}<div class="sub">${c.location?esc(c.location)+' · ':''}ID ${c.id}</div></div><div class="g">${c.remaining} g</div></button>`).join('');
+    h+=`<button class="sec full" onclick="post('api/dismiss',{post:${x.id},slot:'${key}'},this)">Skip</button>`;
+  }else if(x.kind==='archived'){
+    const c=x.spool;
+    h+=`<div class="hint">${dot(c.colour,'dot')} ${esc(c.name)} ran out during the print, so it was archived.</div>
+      <button class="sec full" onclick="post('api/undo',{action:${x.action},slot:'${key}'},this)">Undo (it didn't run out)</button>`;
+  }else if(x.kind==='removed_low'){
+    const c=x.spool;
+    h+=`<div class="hint">${esc(c.name)} came out with about ${c.remaining} g left. Finished with it?</div>
+      <button class="pri full" onclick="post('api/archive',{post:${x.id},spool_id:${c.id},slot:'${key}'},this)">Yes, it's done: archive it</button>
+      <button class="sec full" onclick="post('api/dismiss',{post:${x.id},slot:'${key}'},this)">No, I'm keeping it</button>`;
+  }else if(x.kind==='used_up'){
+    const c=x.spool;
+    h+=`<div class="hint">${esc(c.name)} was taken out during the print, but Spoolman still shows ${c.remaining} g on it. Did it run out?</div>
+      <button class="pri full" onclick="post('api/archive',{post:${x.id},spool_id:${c.id},slot:'${key}'},this)">Yes, it's empty: archive it</button>
+      <button class="sec full" onclick="post('api/dismiss',{post:${x.id},slot:'${key}'},this)">No, keep it</button>`;
+  }
+  return h+'</div></div>';
+}
+
+function body(v){
+  let h=banner(v.id);
+  const est=v.estimate!=null?` AMS estimate ~${v.estimate} g.`:'';
+  if(v.status==='unknown'){
+    return h+`<div class="hint">The AMS is still reading this roll. Bambu rolls usually sort themselves out within a minute or two. If it stays "?", set the filament type and colour on the printer screen or in Bambu Handy.</div>`;
+  }
+  if(v.status==='linked'){
+    h+=`<div class="hint">SpoolmanSync tracks this roll by its serial.${est}</div>`;
+    h+=weighBox(v.current&&v.current.id,v);
+    return h;
+  }
+  if(v.status==='assigned'&&v.current){
+    h+=`<div class="hint">No RFID, so I can't tell if this is still the same roll.</div>
+        <button class="pri full" onclick="post('api/link',{slot:'${esc(v.id)}',spool_id:${v.current.id}},this)">Yes, still ${esc(v.current.vendor&&v.current.vendor!=='Bambu Lab'?v.current.vendor+' ':'')}${esc(v.current.name)}</button>
+        <div class="hint">Or pick the roll you loaded:</div>`;
+  }else if(v.candidates.length){
+    h+=`<div class="hint">${v.status==='auto'?'Will link automatically to the first one; tap another to choose it instead.':'Tap the roll you loaded.'}${est}</div>`;
+  }
+  // AMS says well used but every match is near full: probably a roll Spoolman doesn't have yet
+  const roll=v.size||1000;
+  if(v.estimate!=null&&v.candidates.length&&v.candidates.every(c=>c.remaining-v.estimate>0.25*roll))
+    h+=`<div class="hint" style="color:var(--warn,#e0b040)">The AMS says this roll is about ${Math.round(100*v.estimate/roll)}% full, but every match here is near full. If it's an opened roll, it's probably not in Spoolman yet: use "+ New roll" below.</div>`;
+  h+=v.candidates.slice(0,v.tagged?12:20).map(c=>`<button class="opt" onclick="post('api/link',{slot:'${esc(v.id)}',spool_id:${c.id}},this)">
+      ${dot(c.colour)}<div class="n">${esc(c.name)}<div class="sub">${c.vendor?esc(c.vendor):''}${c.location?' · '+esc(c.location):''} · ID ${c.id}</div>
+      ${c.placeholder?'<div class="tagp">colour unknown, will be set from the AMS</div>':''}</div>
+      <div class="g">${c.remaining} g${c.estimate?'<br>est.':''}</div></button>`).join('');
+  if(!v.candidates.length)h+='<div class="hint">Nothing in Spoolman matches this roll.</div>';
+  if(!v.tagged&&!v.can_place)h+='<div class="hint">This slot has never had a spool assigned, so I don\'t know its address yet. Assign one there once in SpoolmanSync, then this page can do it.</div>';
+  h+=addBox(v);
+  return h;
+}
+
+function weighBox(id,v){
+  if(!id)return '';
+  const guess=v.current&&v.current.estimate&&v.current.id===id;
+  return `${guess?'<div class="hint" style="color:var(--warn,#e0b040)">Weight is the AMS guess. Weigh it or type what\'s left when you can.</div>':''}
+    <details ${WEIGH[id]||guess?'open':''}><summary>Correct the weight</summary>
+    <div class="row"><input id="g-${id}" inputmode="decimal" placeholder="Scale reading with spool (g)"><button class="pri" onclick="weighIt(${id},this,'${esc(v.id)}')">Save</button></div>
+    <div class="row"><input id="n-${id}" inputmode="decimal" placeholder="Or grams of filament left"><button class="pri" onclick="netIt(${id},this,'${esc(v.id)}')">Save</button></div>
+    ${v.estimate!=null?`<button class="sec full" onclick="post('api/weigh',{spool_id:${id},estimate_slot:'${esc(v.id)}',slot:'${esc(v.id)}'},this)">Use AMS estimate (~${v.estimate} g)</button>`:''}
+    <div class="hint">Empty spool weight is subtracted for you.</div>
+    <button class="sec full" style="color:var(--warn,#e0b040)" onclick="post('api/archive',{spool_id:${id},slot:'${esc(v.id)}'},this)">It's empty: archive it</button></details>`;
+}
+
+function addBox(v){
+  if(!ADD.has(v.id))return `<button class="${v.candidates.length?'sec':'pri'} full" onclick="toggleAdd('${esc(v.id)}')">+ New roll${v.candidates.length?' (none of these)':''}</button>`;
+  return addPanel(v,'Pick it from SpoolmanDB, or enter it by hand. It is added and linked to this tray in one go.')+
+    `<button class="sec full" onclick="toggleAdd('${esc(v.id)}')">Cancel</button>`;
+}
+
+function toggleAdd(id){ADD.has(id)?ADD.delete(id):ADD.add(id);render();if(ADD.has(id)&&!id)scrollTo(0,0);}
+
+function addPanel(v,hint){
+  return `<div class="hint">${hint}</div>
+    <div class="row"><input id="q-${esc(v.id)}" placeholder="Search SpoolmanDB (brand, colour…)" onkeydown="if(event.key==='Enter')dbs('${esc(v.id)}')">
+      <button class="sec" onclick="dbs('${esc(v.id)}')">Search</button></div>
+    <div id="r-${esc(v.id)}"><div class="hint">${v.id?'Leave it empty and tap Search to see the closest colours.':'Type a brand and/or colour, e.g. "polymaker black".'}</div></div>
+    <details><summary>Not in the database? Enter it by hand</summary>
+      <div class="grid">
+        <input id="m-name-${esc(v.id)}" placeholder="Name" value="${esc(v.name)}">
+        <input id="m-vendor-${esc(v.id)}" placeholder="Brand" value="${v.tagged?'Bambu Lab':''}">
+        <input id="m-mat-${esc(v.id)}" placeholder="Material" value="${esc(v.material)}">
+        <input id="m-col-${esc(v.id)}" placeholder="Colour hex" value="${esc(v.colour)}">
+        <input id="m-w-${esc(v.id)}" placeholder="Net weight g" inputmode="decimal" value="${Math.round(v.size||1000)}">
+        <input id="m-sw-${esc(v.id)}" placeholder="Empty spool g" inputmode="decimal">
+      </div>
+      <button class="pri full" onclick="manual('${esc(v.id)}',this)">${v.id?'Add + link':'Add to Spoolman'}</button>
+    </details>`;
+}
+
+async function dbs(slot){
+  const box=document.getElementById('r-'+slot);box.innerHTML='<div class="hint">Searching…</div>';
+  const q=document.getElementById('q-'+slot).value;
+  const r=await (await fetch('api/db?slot='+encodeURIComponent(slot)+'&q='+encodeURIComponent(q))).json();
+  box.innerHTML=r.length?r.map(e=>`<button class="opt" onclick="post('api/create',{slot:'${esc(slot)}',external_id:'${esc(e.id)}'},this)">
+      ${dot(e.colour)}<div class="n">${esc(e.name)}<div class="sub">${esc(e.vendor)} · ${esc(e.material)}</div></div><div class="g">${e.weight?Math.round(e.weight)+' g':''}<br>${slot?'Add + link':'Add'}</div></button>`).join('')
+    :'<div class="hint">No matches. Try different words, or enter it by hand below.</div>';
+}
+
+function manual(slot,btn){
+  const g=k=>document.getElementById(`m-${k}-${slot}`).value;
+  post('api/create',{slot,manual:{name:g('name'),vendor:g('vendor'),material:g('mat'),colour:g('col'),weight:g('w'),spool_weight:g('sw')}},btn);
+}
+function netIt(id,btn,slot){const v=document.getElementById('n-'+id).value;if(!v)return toast('Type the grams left first');post('api/weigh',{spool_id:id,net:parseFloat(v),slot},btn);}
+function weighIt(id,btn,slot){const v=document.getElementById('g-'+id).value;if(!v)return toast('Type the scale reading first');post('api/weigh',{spool_id:id,gross:parseFloat(v),slot},btn);}
+
+function act(a){
+  const when=new Date(a.t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  return `<div class="act"><div class="t${a.undone?' undone':''}">${esc(a.text)}<div class="w">${when} · ${esc(a.kind)}</div></div>
+    ${a.undone?'':`<button class="btn" onclick="post('api/undo',{action:${a.id}},this)">Undo</button>`}</div>`;
+}
+
+function tog(id){OPEN.has(id)?OPEN.delete(id):OPEN.add(id);render();}
+
+async function post(path,payload,btn){
+  if(btn)btn.classList.add('spin');
+  try{
+    const j=await (await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+    const key=payload.slot||'';
+    if(j.ok&&path==='api/undo'){for(const k in DONE)if(DONE[k].action===payload.action)DONE[k].undone=true;toast('Undone',3000);await load();return;}
+    if(j.ok&&D&&D.dry_run){DONE[key]={text:j.message||'done',test:true};OPEN.add(key);FLASH=key;setTimeout(()=>FLASH=null,1700);render();
+      toast('Test mode: nothing saved',3000);return;}
+    if(j.ok){DONE[key]={text:j.message||'Done',action:j.action};OPEN.add(key);FLASH=key;setTimeout(()=>FLASH=null,1700);toast('✓ Saved',2500);
+             if(j.weigh&&j.spool_id){WEIGH[j.spool_id]=1;}
+             if(path==='api/create')ADD.delete(key);await load();}
+    else toast(j.error||'Failed',6000);
+  }catch(e){toast(String(e),6000);}
+  finally{if(btn)btn.classList.remove('spin');}
+}
+
+load();
+setInterval(()=>{if(!ADD.size&&!document.querySelector('details[open]')&&!document.activeElement.matches('input'))load();},30000);
+</script></body></html>

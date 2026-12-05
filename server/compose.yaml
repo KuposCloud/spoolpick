@@ -1,0 +1,16 @@
+services:
+  spoolpick:
+    image: python:3.12-slim
+    container_name: spoolpick
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python", "-u", "spoolpick.py"]
+    volumes:
+      - ./spoolpick.py:/app/spoolpick.py:ro
+      - ./page.html:/app/page.html:ro
+      - ./data:/app/data
+    ports:
+      - "8088:8088"
+    env_file: .env
+    environment:
+      DATA_DIR: /app/data

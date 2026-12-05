@@ -1,0 +1,62 @@
+candidates:
+  name: Candidates
+  description: The Spoolman spools that could be the roll in a tray.
+  fields:
+    tray: { name: Tray, required: true, description: "Tray sensor id, e.g. sensor.my_printer_ams_1_tray_1", selector: { text: {} } }
+link:
+  name: Link spool
+  description: Say which Spoolman spool is in a tray.
+  fields:
+    tray: { name: Tray, required: true, selector: { text: {} } }
+    spool_id: { name: Spool ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+weigh:
+  name: Set weight
+  description: Correct a spool's weight from grams left, a scale reading (spool included), or the AMS estimate.
+  fields:
+    spool_id: { name: Spool ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+    grams_left: { name: Grams left, selector: { number: { min: 0, max: 10000, unit_of_measurement: g, mode: box } } }
+    scale_reading: { name: Scale reading (with spool), selector: { number: { min: 0, max: 10000, unit_of_measurement: g, mode: box } } }
+    use_estimate_tray: { name: Use the AMS estimate from tray, selector: { text: {} } }
+archive:
+  name: Archive spool
+  description: Mark a spool as finished.
+  fields:
+    spool_id: { name: Spool ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+    check_id: { name: Check ID, selector: { number: { min: 1, max: 100000, mode: box } } }
+undo:
+  name: Undo
+  description: Undo a spoolpick action.
+  fields:
+    action_id: { name: Action ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+charge:
+  name: Charge untracked grams
+  description: Charge grams a print used that no spool was charged for.
+  fields:
+    check_id: { name: Check ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+    spool_id: { name: Spool ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+dismiss:
+  name: Dismiss check
+  description: Leave a check as it is.
+  fields:
+    check_id: { name: Check ID, required: true, selector: { number: { min: 1, max: 100000, mode: box } } }
+search:
+  name: Search SpoolmanDB
+  description: Search the filament database (for a tray, or the shelf when no tray is given).
+  fields:
+    query: { name: Search, selector: { text: {} } }
+    tray: { name: Tray, selector: { text: {} } }
+add_roll:
+  name: Add roll
+  description: Add a roll to Spoolman, from SpoolmanDB (external_id) or by hand, and link it to a tray if given.
+  fields:
+    tray: { name: Tray, selector: { text: {} } }
+    external_id: { name: SpoolmanDB id, selector: { text: {} } }
+    name: { name: Name, selector: { text: {} } }
+    vendor: { name: Brand, selector: { text: {} } }
+    material: { name: Material, selector: { text: {} } }
+    colour: { name: Colour hex, selector: { text: {} } }
+    weight: { name: Net weight, selector: { number: { min: 0, max: 10000, unit_of_measurement: g, mode: box } } }
+    spool_weight: { name: Empty spool weight, selector: { number: { min: 0, max: 2000, unit_of_measurement: g, mode: box } } }
+refresh:
+  name: Refresh
+  description: Fetch the latest status from spoolpick now.
