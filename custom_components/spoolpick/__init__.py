@@ -16,8 +16,8 @@ import voluptuous as vol
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
+from homeassistant.core import CoreState, Event, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -58,9 +58,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             CARD_URL, str(Path(__file__).parent / "frontend" / "spoolpick-card.js"), False)])
         add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
         hass.data[DOMAIN]["_card"] = True
+        if hass.state is CoreState.running:
+            await _register_card_resource(hass)
+        else:
+            async def _later(_: Event) -> None:
+                await _register_card_resource(hass)
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _later)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+async def _register_card_resource(hass: HomeAssistant) -> None:
+    """Add (or update) the card as a dashboard resource, so dashboards always load it,
+    and the ?v= changes with each version so browsers fetch the new card."""
+    try:
+        lovelace = hass.data.get("lovelace")
+        if lovelace is None:
+            return
+        mode = getattr(lovelace, "mode", None) or (lovelace.get("mode") if isinstance(lovelace, dict) else None)
+        resources = getattr(lovelace, "resources", None) or (lovelace.get("resources") if isinstance(lovelace, dict) else None)
+        if mode != "storage" or resources is None:
+            return            # YAML dashboards: add the resource yourself (the card also loads via extra JS)
+        if not getattr(resources, "loaded", True):
+            await resources.async_load()
+            resources.loaded = True
+        url = f"{CARD_URL}?v={VERSION}"
+        for item in resources.async_items():
+            if item.get("url", "").split("?")[0] == CARD_URL:
+                if item["url"] != url:
+                    await resources.async_update_item(item["id"], {"res_type": "module", "url": url})
+                return
+        await resources.async_create_item({"res_type": "module", "url": url})
+    except Exception:  # noqa: BLE001 - never block setup over a dashboard resource
+        _LOGGER.warning("Couldn't add the Spoolpick card as a dashboard resource; add %s yourself", CARD_URL, exc_info=True)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

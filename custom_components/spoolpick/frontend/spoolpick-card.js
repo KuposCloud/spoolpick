@@ -1,7 +1,7 @@
 /* Spoolpick card: your printer's trays as spools, with what needs you.
  * Loaded automatically by the Spoolpick integration. Add it with:  type: custom:spoolpick-card
  */
-const SP_VERSION = "0.2.1";
+const SP_VERSION = "0.2.2";
 const LINES = /^(PLA-CF|PETG-CF|PLA|PETG|ABS|ASA|TPU|PC|PA)(?:\s+(Basic|Matte|Silk\+|Silk|Galaxy|Translucent|Tough\+|Tough|Metal|Marble|Sparkle|Wood|Glow|Lite|HF|Pure|Palette|Aero|Dynamic))?\s+(.+)$/;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NEEDS = ["pick", "missing", "assigned", "unknown"];
