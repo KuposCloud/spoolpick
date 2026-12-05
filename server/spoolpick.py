@@ -62,6 +62,7 @@ HA_URL = _env("HA_URL", "http://homeassistant.local:8123").rstrip("/")
 HA_TOKEN = _token()
 PORT = int(_env("PORT", "8088"))
 PUBLIC_URL = _env("PUBLIC_URL", "http://localhost:8088").rstrip("/")   # link in notifications
+NOTIFY_URL = _env("NOTIFY_URL", "")   # e.g. /3d-printer/spools: opens the HA dashboard in the app (works away from home)
 PICTURE_URL = _env("PICTURE_URL", PUBLIC_URL).rstrip("/")  # where phones fetch spool pictures (reachable away from home)
 NOTIFY_SCRIPT = _env("NOTIFY_SCRIPT", "script.notify_phones")
 NOTIFY_LEVEL = _env("NOTIFY_LEVEL", "passive")              # FYI only: silent
@@ -819,7 +820,7 @@ def spool_picture(hexv):
 
 
 def notify(title, message, slot_id, action=False, colour=None):
-    url = f"{PUBLIC_URL}/?slot={urllib.parse.quote(slot_id)}"
+    url = NOTIFY_URL or f"{PUBLIC_URL}/?slot={urllib.parse.quote(slot_id)}"
     level = NOTIFY_LEVEL_ACTION if action else NOTIFY_LEVEL
     log(f"notify ({level}): {title} | {message} | {url}")
     if DRY_RUN and not NOTIFY_IN_DRY_RUN:

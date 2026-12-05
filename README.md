@@ -52,5 +52,12 @@ type: custom:spoolpick-card
 entity: sensor.spoolpick_status
 ```
 
+There's also a printer card (job, cover picture, temperatures, fans, AMS climate, hotend rack) for ha-bambulab printers:
+
+```yaml
+type: custom:spoolpick-printer-card
+printer: living_room_my_printer   # optional; found automatically if you have one printer
+```
+
 The integration also gives you one sensor per tray (grams left) and actions such as `spoolpick.link`,
 `spoolpick.weigh`, `spoolpick.archive` and `spoolpick.add_roll` for automations.
