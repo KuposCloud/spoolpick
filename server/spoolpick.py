@@ -820,7 +820,10 @@ def spool_picture(hexv):
 
 
 def notify(title, message, slot_id, action=False, colour=None):
-    url = NOTIFY_URL or f"{PUBLIC_URL}/?slot={urllib.parse.quote(slot_id)}"
+    if NOTIFY_URL:   # the HA dashboard; the card opens this tray's popup (or scrolls to "Check these")
+        url = f"{NOTIFY_URL}{'&' if '?' in NOTIFY_URL else '?'}tray={urllib.parse.quote(slot_id)}"
+    else:
+        url = f"{PUBLIC_URL}/?slot={urllib.parse.quote(slot_id)}"
     level = NOTIFY_LEVEL_ACTION if action else NOTIFY_LEVEL
     log(f"notify ({level}): {title} | {message} | {url}")
     if DRY_RUN and not NOTIFY_IN_DRY_RUN:

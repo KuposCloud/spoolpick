@@ -1,7 +1,7 @@
 /* Spoolpick card: your printer's trays as spools, with what needs you.
  * Loaded automatically by the Spoolpick integration. Add it with:  type: custom:spoolpick-card
  */
-const SP_VERSION = "0.2.0";
+const SP_VERSION = "0.2.1";
 const LINES = /^(PLA-CF|PETG-CF|PLA|PETG|ABS|ASA|TPU|PC|PA)(?:\s+(Basic|Matte|Silk\+|Silk|Galaxy|Translucent|Tough\+|Tough|Metal|Marble|Sparkle|Wood|Glow|Lite|HF|Pure|Palette|Aero|Dynamic))?\s+(.+)$/;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NEEDS = ["pick", "missing", "assigned", "unknown"];
@@ -82,10 +82,31 @@ class SpoolpickCard extends HTMLElement {
     this._key = key;
     this._st = st;
     this._renderMain();
+    this._deepLink();
     if (this._dlg && this._dlg.tray) {             // keep an open tray dialog's header current
       const t = this._tray(this._dlg.tray);
       if (t) { this._dlg.t = t; this._renderDlgHead(); }
     }
+  }
+
+  /* A notification opens the dashboard with ?tray=<tray sensor> (or ?tray=post): show that tray's popup
+     (or the "Check these" list) once, then forget it so a refresh doesn't reopen it. */
+  _deepLink() {
+    const want = new URLSearchParams(window.location.search).get("tray");
+    if (!want || want === this._linked) return;
+    this._linked = want;
+    const clean = () => {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("tray");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    };
+    if (want === "post") {
+      const sec = [...this.shadowRoot.querySelectorAll(".sec")].find((x) => x.textContent.startsWith("Check"));
+      if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+      clean();
+      return;
+    }
+    if (this._tray(want)) { this._open(want); clean(); }
   }
 
   get _a() { return (this._st && this._st.attributes) || {}; }
