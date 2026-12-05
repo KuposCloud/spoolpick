@@ -76,9 +76,11 @@ async def _register_card_resource(hass: HomeAssistant) -> None:
         lovelace = hass.data.get("lovelace")
         if lovelace is None:
             return
-        mode = getattr(lovelace, "mode", None) or (lovelace.get("mode") if isinstance(lovelace, dict) else None)
+        # HA 2025.2+: LovelaceData.resource_mode; older: .mode / dict["mode"]
+        mode = getattr(lovelace, "resource_mode", None) or getattr(lovelace, "mode", None)             or (lovelace.get("mode") if isinstance(lovelace, dict) else None)
         resources = getattr(lovelace, "resources", None) or (lovelace.get("resources") if isinstance(lovelace, dict) else None)
         if mode != "storage" or resources is None:
+            _LOGGER.info("Dashboards aren't in storage mode; add %s as a dashboard resource yourself", CARD_URL)
             return            # YAML dashboards: add the resource yourself (the card also loads via extra JS)
         if not getattr(resources, "loaded", True):
             await resources.async_load()
