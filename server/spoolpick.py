@@ -321,6 +321,20 @@ def slot_signature(s):
     return "" if s["empty"] else f'{s["uuid"]}|{s["name"]}|{s["colour"]}'
 
 
+def still_confirmed(slot):
+    """Has someone said which roll this is, since it was last loaded? Emptying the tray
+    forgets it. The preset name isn't the roll: editing it in Studio/Handy ('PLA' ->
+    'Panchroma PLA') doesn't mean a new roll, so only the tag and colour count. A roll
+    picked while it showed "?" stays picked when it's then set on the printer."""
+    c = STATE.get("confirmed", {}).get(slot["id"])
+    if c is None or slot["empty"]:
+        return False
+    uuid, name, colour = (c.split("|") + ["", "", ""])[:3]
+    if uuid != (slot["uuid"] or ""):
+        return False
+    return colour == slot["colour"] or name in ("", "?")
+
+
 # --------------------------------------------------------------------------
 # Matching
 # --------------------------------------------------------------------------
@@ -394,7 +408,7 @@ def decide(slot, spools, learned):
     if slot.get("unknown") and not slot["uuid"]:
         # The printer doesn't know the roll: tag not read (swapped mid-print, or no tag) and
         # nothing set on the printer. Offer every free spool, fullest first.
-        confirmed = here and STATE.get("confirmed", {}).get(slot["id"]) == slot_signature(slot)
+        confirmed = here and still_confirmed(slot)
         view["status"] = "linked" if confirmed else "unknown"
         free = [s for s in spools if not s.get("archived") and s not in here and not extra_get(s, "active_tray")]
         # After a run-out you usually load the same thing again: the roll that was here
@@ -470,7 +484,7 @@ def decide(slot, spools, learned):
                              -(s.get("remaining_weight") or 0)))
     view["candidates"] = [describe(s) for s in pool]
     if here and here[0] in pool:
-        confirmed = STATE.get("confirmed", {}).get(slot["id"]) == slot_signature(slot)
+        confirmed = still_confirmed(slot)
         view["status"] = "linked" if confirmed else "assigned"   # still the same roll? asked after each reload
     else:
         view["status"] = "pick" if pool else "missing"
