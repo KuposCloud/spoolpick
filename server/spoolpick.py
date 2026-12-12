@@ -850,12 +850,48 @@ def notify(title, message, slot_id, action=False, colour=None):
     if DRY_RUN:
         title = "[test] " + title
     domain, name = NOTIFY_SCRIPT.split(".", 1)
+    tag = "spoolpick_" + slot_id.split(".")[-1]
     try:
         ha(f"/api/services/{domain}/{name}", "POST",
-           {"title": title, "message": message, "url": url, "tag": "spoolpick_" + slot_id.split(".")[-1],
+           {"title": title, "message": message, "url": url, "tag": tag,
             "level": level, "image": f"{PICTURE_URL}/spool/{norm_hex(colour)}.png" if norm_hex(colour) else ""})
     except Exception as e:
         log(f"notify failed: {e}")
+        return
+    with LOCK:
+        alerts = STATE.setdefault("alerts", {})
+        if action:
+            alerts[tag] = slot_id          # open until it's sorted out, on any phone or anywhere else
+        else:
+            alerts.pop(tag, None)          # an FYI replaced it (same tag)
+        save_state()
+
+
+def clear_alerts():
+    """Take answered alerts off every phone. An alert is answered when its tray no longer
+    needs anyone (picked on another phone, on the card, the printer read the tag, emptied...)
+    or, for the post-print one, when no check card is waiting."""
+    alerts = dict(STATE.get("alerts") or {})
+    if not alerts:
+        return
+    views, _, _ = build_state()
+    status = {v["id"]: v["status"] for v in views}
+    open_post = any(not x.get("done") and x["kind"] in ("untracked", "used_up") for x in STATE.get("post", []))
+    domain, name = NOTIFY_SCRIPT.split(".", 1)
+    for tag, slot_id in alerts.items():
+        waiting = open_post if slot_id == "post" else status.get(slot_id) in ("pick", "missing", "assigned", "unknown")
+        if waiting:
+            continue
+        if not (DRY_RUN and not NOTIFY_IN_DRY_RUN):
+            try:
+                ha(f"/api/services/{domain}/{name}", "POST", {"message": "clear_notification", "tag": tag, "level": "passive"})
+            except Exception as e:
+                log(f"clearing {tag} failed: {e}")
+                continue
+        log(f"cleared alert {tag} from the phones")
+        with LOCK:
+            STATE.get("alerts", {}).pop(tag, None)
+            save_state()
 
 
 # --------------------------------------------------------------------------
@@ -1166,6 +1202,7 @@ def handle_change(slot_id, sig, busy=False, waited=False):
 
 def watcher():
     seen, pending, waited = {}, {}, set()
+    next_clear = 0
     first = True
     was_busy, post_due = None, None
     while True:
@@ -1219,6 +1256,9 @@ def watcher():
                         if busy is False and not STATE.get("print"):
                             removed_nearly_empty(s)
             first = False
+            if STATE.get("alerts") and now >= next_clear:
+                next_clear = now + 15
+                clear_alerts()
             for sid, (sig, due) in list(pending.items()):
                 if now >= due:
                     pending.pop(sid)
@@ -1343,6 +1383,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self._send(404, json.dumps({"error": "not found"}))
             self._send(200, json.dumps(out))
+            threading.Thread(target=_clear_soon, daemon=True).start()   # answered here: clear the other phones
         except urllib.error.HTTPError as e:
             self._send(200, json.dumps({"ok": False, "error": f"HTTP {e.code}: {e.read().decode()[:300]}"}))
         except Exception as e:
@@ -1351,6 +1392,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+def _clear_soon():
+    try:
+        clear_alerts()
+    except Exception as e:
+        log(f"clearing alerts: {e}")
 
 
 def check():
