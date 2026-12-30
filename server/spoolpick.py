@@ -279,7 +279,7 @@ def bambu_slots():
     for slot in BAMBU_SLOTS:
         ent = BAMBU_PREFIX + slot
         st = states.get(ent)
-        if not st:
+        if not st or st.get("state") == "unavailable":   # HA restarting: not the same as an empty tray
             continue
         a = st.get("attributes", {})
         uuid = (a.get("tray_uuid") or "").upper()
@@ -772,8 +772,19 @@ def undo(action_id):
         act = next((a for a in STATE["actions"] if a["id"] == int(action_id)), None)
         if not act or act["undone"]:
             return {"ok": False, "error": "nothing to undo"}
+        # Never put a roll back into a tray another roll has taken since. Spools this same
+        # undo moves don't count: they're on their way out.
+        mine = {snap["id"] for snap in act["before"]}
+        others = [s for s in sm("/spool") or [] if s["id"] not in mine]
+        shelved = []
         for snap in act["before"]:
-            payload = {"extra": snap["extra"], "location": snap["location"],
+            extra, location = snap["extra"] or {}, snap["location"]
+            at = extra_get(snap, "active_tray")
+            if (location or at) and any((location and loc_key(s.get("location")) == loc_key(location))
+                                        or (at and extra_get(s, "active_tray") == at) for s in others):
+                extra, location = extra_merge(snap, {"active_tray": ""}), ""
+                shelved.append(snap["id"])
+            payload = {"extra": extra, "location": location,
                        "remaining_weight": snap["remaining_weight"], "comment": snap["comment"],
                        "archived": snap.get("archived", False)}
             if snap.get("filament_id"):
@@ -788,7 +799,9 @@ def undo(action_id):
                 log(f"undo: could not delete {kind} {oid}: {e}")
         act["undone"] = True
         save_state()
-        return {"ok": True, "message": "Undone: " + act["text"]}
+        if shelved:
+            log(f"undo: tray taken since, left on the shelf: {shelved}")
+        return {"ok": True, "message": "Undone: " + act["text"] + (" (its tray has another roll now, so it's on the shelf)" if shelved else "")}
 
 
 # --------------------------------------------------------------------------
@@ -900,7 +913,8 @@ def clear_alerts():
     open_post = any(not x.get("done") and x["kind"] in ("untracked", "used_up") for x in STATE.get("post", []))
     domain, name = NOTIFY_SCRIPT.split(".", 1)
     for tag, slot_id in alerts.items():
-        waiting = open_post if slot_id == "post" else status.get(slot_id) in ("pick", "missing", "assigned", "unknown")
+        # a tray HA doesn't report (it's restarting) isn't answered: leave its alert alone
+        waiting = open_post if slot_id == "post" else status.get(slot_id) in (None, "pick", "missing", "assigned", "unknown")
         if waiting:
             continue
         if not (DRY_RUN and not NOTIFY_IN_DRY_RUN):
