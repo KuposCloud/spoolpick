@@ -346,6 +346,12 @@ def line_matches(f, line):
     return bool(line) and (n == line or n.startswith(line + " "))
 
 
+def base_material(m):
+    """The printer only knows 'ABS', SpoolmanDB says 'ABS+MATTE' or 'PLA+': same family.
+    'ASA-CF' stays apart from 'ASA', the printer does know those."""
+    return (m or "").upper().split("+")[0].strip()
+
+
 def house_name(line, name):
     """'PLA Basic' + 'Jade White' -> 'PLA Basic Jade White';
     'PLA Matte' + 'Matte Ivory White' -> 'PLA Matte Ivory White';
@@ -471,7 +477,7 @@ def decide(slot, spools, learned):
     # untagged: third-party, or a Bambu roll where no reader sees it (external
     # holder). Never automatic. If the slot's preset is a specific Bambu
     # product (not a generic GFx9x code), that product line ranks first.
-    pool = [s for s in live if (s.get("filament") or {}).get("material", "").upper() == slot["material"]]
+    pool = [s for s in live if base_material((s.get("filament") or {}).get("material")) == base_material(slot["material"])]
     bambu_line = slot["line"] and not re.match(r"^GF[A-Z]9\d$", slot["code"] or "")
 
     def same_line(s):
@@ -483,9 +489,10 @@ def decide(slot, spools, learned):
                              hex_dist(norm_hex(s["filament"].get("color_hex")), slot["colour"]),
                              -(s.get("remaining_weight") or 0)))
     view["candidates"] = [describe(s) for s in pool]
-    if here and here[0] in pool:
-        confirmed = still_confirmed(slot)
-        view["status"] = "linked" if confirmed else "assigned"   # still the same roll? asked after each reload
+    if here and still_confirmed(slot):
+        view["status"] = "linked"        # someone picked it: that beats what the printer calls the material
+    elif here and here[0] in pool:
+        view["status"] = "assigned"      # still the same roll? asked after each reload
     else:
         view["status"] = "pick" if pool else "missing"
     return view
